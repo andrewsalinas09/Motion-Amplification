@@ -1,0 +1,55 @@
+motionmag — phase-based (Riesz pyramid) video motion magnification
+Copyright 2026 Andrew Salinas Labs LLC
+
+Licensed under the Apache License, Version 2.0 (the "License"); see the LICENSE
+file. You may obtain a copy of the License at
+http://www.apache.org/licenses/LICENSE-2.0
+
+
+================================================================================
+Algorithm attribution
+================================================================================
+
+This project is an independent, from-scratch implementation of the algorithm
+described in:
+
+  Neal Wadhwa, Michael Rubinstein, Frédo Durand, and William T. Freeman,
+  "Riesz Pyramids for Fast Phase-Based Video Magnification,"
+  IEEE International Conference on Computational Photography (ICCP), 2014.
+  https://people.csail.mit.edu/nwadhwa/riesz-pyramid/
+
+It was implemented from that paper, its technical report, and its published
+pseudocode / supplemental material. No source code from the authors is included
+or copied here. The filter coefficients used in motionmag/pyramid.py are the
+values published in Table 1 of that supplemental material.
+
+Note: the underlying technique is the subject of one or more patents (e.g.
+U.S. Patent 9,338,331, assigned to the Massachusetts Institute of Technology),
+and related techniques have been commercialized by third parties. This project
+is an open-source research/educational reimplementation and makes no claim to,
+and grants no rights in, any such third-party patents. This NOTICE is not legal
+advice; evaluate patent implications independently before any commercial use.
+
+
+================================================================================
+Third-party dependencies (not included in this repository)
+================================================================================
+
+motionmag depends on the following packages at runtime, each under its own
+license. They are installed separately (e.g. via pip) and are not redistributed
+as part of this repository:
+
+  NumPy            BSD-3-Clause
+  SciPy            BSD-3-Clause
+  OpenCV (opencv-python)   Apache-2.0 (library) / MIT (Python bindings)
+  PyAV             BSD-3-Clause (wraps FFmpeg, LGPL-2.1+)
+  PyTorch          BSD-3-Clause (optional GPU path)
+  PySide6 / Qt     LGPL-3.0 (used via dynamic import, unmodified)
+  pyqtgraph        MIT
+  pytest           MIT (development only)
+
+Video encoding via PyAV/FFmpeg: the default output path uses libx264 (H.264),
+which is GPL-licensed / separately commercially licensable. A lossless FFV1
+output path (LGPL, royalty-free) is also available (codec="ffv1"); prefer it if
+you need a fully permissive/GPL-free encoding stack. Neither encoder is bundled
+in this repository — output uses whatever FFmpeg your PyAV install provides.

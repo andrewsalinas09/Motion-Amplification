@@ -289,6 +289,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.plt_spec.setLabel("left", "amplitude")
         self.plt_spec.showGrid(x=True, y=True, alpha=0.2)
         self.plt_spec.setMinimumHeight(150)
+        # Re-fit the Y axis whenever the visible frequency range changes, so
+        # Auto-Y stays continuous as the user pans/zooms.
+        self.plt_spec.getViewBox().sigXRangeChanged.connect(self._refit_spectrum_y)
         self.curve_spec = self.plt_spec.plot(pen=pg.mkPen("#ffd23f", width=1.5),
                                              fillLevel=0, brush=(255, 210, 63, 40))
         # dashed line marking the clicked pixel's dominant peak (visual hint only)
@@ -535,7 +538,6 @@ class MainWindow(QtWidgets.QMainWindow):
         res = self._last_probe
         if res is None:
             return
-        vb = self.plt_spec.getViewBox()
         freqs = res.freqs[1:]      # skip the DC bin (≈0 after detrend)
         amp = res.amplitude[1:]
         if self.chk_db.isChecked():
@@ -548,13 +550,32 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             self.plt_spec.setLabel("left", "amplitude")
             self.curve_spec.setData(freqs, amp, fillLevel=0.0)
-        # Auto-Y: pyqtgraph's own auto-range, restricted to the data currently
-        # visible in X, so the axis keeps refitting continuously as you pan/zoom.
-        if self.chk_autoy.isChecked():
-            vb.setAutoVisible(y=True)
-            vb.enableAutoRange(axis="y", enable=True)
+        self._refit_spectrum_y()
+
+    def _refit_spectrum_y(self, *args):
+        """Fit the spectrum Y axis to the data in the currently visible X range.
+
+        Runs on every probe/redraw and on every X pan/zoom (via sigXRangeChanged),
+        so Auto-Y is continuous. Does nothing when Auto-Y is off, leaving the
+        user's manual Y zoom alone.
+        """
+        res = self._last_probe
+        if res is None or not self.chk_autoy.isChecked():
+            return
+        x0, x1 = self.plt_spec.getViewBox().viewRange()[0]
+        fr = res.freqs
+        mask = (fr > 0) & (fr >= x0) & (fr <= x1)
+        if not np.any(mask):
+            return
+        amp = res.amplitude[mask]
+        if self.chk_db.isChecked():
+            y = 20.0 * np.log10(np.maximum(amp, 1e-12))
+            ymax = float(y.max())
+            lo = max(float(y.min()), ymax - 100.0)   # cap dynamic range at 100 dB
+            self.plt_spec.setYRange(lo - 2.0, ymax + 3.0, padding=0)
         else:
-            vb.enableAutoRange(axis="y", enable=False)
+            ymax = float(amp.max())
+            self.plt_spec.setYRange(0.0, ymax * 1.08 if ymax > 0 else 1e-6, padding=0)
 
     # ---- band <-> region syncing ------------------------------------------ #
     def _mark_band_user_set(self):

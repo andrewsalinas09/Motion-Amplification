@@ -69,8 +69,19 @@ out-of-band motion untouched.
 ## Layout
 
 ```
-motionmag/   io, pyramid, riesz, temporal, magnify, probe, config
+motionmag/   io, pyramid, riesz, temporal, magnify, probe, config, gpu
 viewer/      app.py — PySide6 spectrum-probe viewer
 scripts/     magnify_cli.py, fetch_samples.py
-tests/       pyramid / riesz / temporal / synthetic / probe
+tests/       pyramid / riesz / temporal / synthetic / probe / gpu
 ```
+
+## License
+
+Apache License 2.0 — Copyright 2026 Andrew Salinas Labs LLC. See `LICENSE`.
+
+This is an independent, from-scratch implementation of the algorithm in Wadhwa
+et al., *Riesz Pyramids for Fast Phase-Based Video Magnification* (ICCP 2014); no
+author source code is included. The technique is covered by third-party patents
+(e.g. U.S. 9,338,331, MIT) — this repo is a research/educational reimplementation
+and grants no rights in those patents. See `NOTICE` for attribution and
+third-party dependency licenses.

@@ -2,6 +2,8 @@
 name = "motionmag"
 version = "0.1.0"
 description = "Phase-based (Riesz pyramid) video motion magnification — instrument-grade prototype"
+license = { file = "LICENSE" }
+authors = [{ name = "Andrew Salinas Labs LLC" }]
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.26",
