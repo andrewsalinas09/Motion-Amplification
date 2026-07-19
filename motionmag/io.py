@@ -137,22 +137,40 @@ def load_clip(
                 rgb8 = np.ascontiguousarray(np.rot90(rgb8, rot_k))
             rgbs.append(rgb8)
             pts_list.append(ts)
+            # Two-phase progress: decode fills 0-55%, the colorspace conversion
+            # below fills 55-100%. Both are reported per-chunk so the bar always
+            # moves (never freezes on one big op) and reaches 100% only when the
+            # Clip is truly ready.
             if progress is not None and (len(rgbs) % 16 == 0 or len(rgbs) == total):
-                progress(len(rgbs), total or len(rgbs))
+                pct = int(55 * len(rgbs) / total) if total else min(len(rgbs), 54)
+                progress(pct, 100)
 
-    # Batch the colorspace conversion once -- far faster than per-frame in Python.
-    rgb_arr = np.stack(rgbs)                      # (T, H, W, 3) uint8
-    rgbf = rgb_arr.astype(np.float32) / 255.0
-    yiq = rgbf @ _RGB2YIQ.T.astype(np.float32)    # (T, H, W, 3)
-    luma = np.ascontiguousarray(yiq[..., 0])
-    chroma = np.ascontiguousarray(yiq[..., 1:3])
+    # Colorspace conversion, chunked over frames: gives genuine progress AND
+    # avoids materialising a full-clip float32 copy (which is huge at 1080p).
+    n = len(rgbs)
+    h, w = rgbs[0].shape[:2]
+    mat = _RGB2YIQ.T.astype(np.float32)
+    rgb_arr = np.empty((n, h, w, 3), np.uint8) if keep_rgb else None
+    luma = np.empty((n, h, w), np.float32)
+    chroma = np.empty((n, h, w, 2), np.float32)
+    chunk = max(1, min(64, n))
+    for s in range(0, n, chunk):
+        e = min(s + chunk, n)
+        block = np.stack(rgbs[s:e])               # (m, h, w, 3) uint8
+        if rgb_arr is not None:
+            rgb_arr[s:e] = block
+        yiq = (block.astype(np.float32) / 255.0) @ mat
+        luma[s:e] = yiq[..., 0]
+        chroma[s:e] = yiq[..., 1:3]
+        if progress is not None:
+            progress(55 + int(45 * e / n), 100)
+
     pts = np.array(pts_list, dtype=np.float64)
     if np.any(np.isnan(pts)):
         pts = None
     if progress is not None:
-        progress(len(rgbs), len(rgbs))
-    return Clip(luma=luma, chroma=chroma, fps=fps, pts=pts, path=path,
-                rgb=rgb_arr if keep_rgb else None)
+        progress(100, 100)
+    return Clip(luma=luma, chroma=chroma, fps=fps, pts=pts, path=path, rgb=rgb_arr)
 
 
 def save_clip(

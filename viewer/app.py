@@ -129,8 +129,11 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ---- UI construction --------------------------------------------------- #
     def _build_ui(self):
-        splitter = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
-        self.setCentralWidget(splitter)
+        # Outer layout: top row = [ video | controls ], bottom = plots (full width).
+        outer = QtWidgets.QSplitter(QtCore.Qt.Vertical)
+        self.setCentralWidget(outer)
+        top = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
+        outer.addWidget(top)
 
         # --- left: image + playback --- #
         left = QtWidgets.QWidget()
@@ -164,11 +167,10 @@ class MainWindow(QtWidgets.QMainWindow):
         pc.addWidget(self.view_combo)
         pc.addWidget(self.frame_label)
         lv.addLayout(pc)
-        splitter.addWidget(left)
+        top.addWidget(left)
 
-        # --- right: controls + plots --- #
+        # --- right: controls (scrollable, compact) --- #
         right = QtWidgets.QWidget()
-        right.setMaximumWidth(560)
         rv = QtWidgets.QVBoxLayout(right)
 
         # file / analyze controls
@@ -239,35 +241,54 @@ class MainWindow(QtWidgets.QMainWindow):
         ml.addWidget(self.btn_magnify, 3, 0, 1, 4)
         ml.addWidget(self.prog_magnify, 4, 0, 1, 4)
         rv.addWidget(gb_mag)
+        rv.addStretch(1)
 
-        # plots
-        self.plt_wave = pg.PlotWidget(title="Phase waveform (click a pixel)")
+        # Controls live in a compact, scrollable side column.
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(right)
+        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        scroll.setMinimumWidth(360)
+        scroll.setMaximumWidth(470)
+        top.addWidget(scroll)
+
+        # --- bottom: the two probe plots, full width, in their own splitter --- #
+        plots = QtWidgets.QSplitter(QtCore.Qt.Vertical)
+        _title = {"size": "11pt", "bold": True}
+
+        self.plt_wave = pg.PlotWidget(title="Phase waveform — click a pixel")
         self.plt_wave.setLabel("bottom", "time", "s")
         self.plt_wave.setLabel("left", "phase", "rad")
-        self.plt_wave.setMaximumHeight(200)
-        self.curve_wave = self.plt_wave.plot(pen=pg.mkPen("#37c8ff", width=1))
-        rv.addWidget(self.plt_wave)
+        self.plt_wave.showGrid(x=True, y=True, alpha=0.2)
+        self.plt_wave.setMinimumHeight(150)
+        self.curve_wave = self.plt_wave.plot(pen=pg.mkPen("#37c8ff", width=1.5))
+        plots.addWidget(self.plt_wave)
 
-        self.plt_spec = pg.PlotWidget(title="Amplitude spectrum — drag the band to select")
+        self.plt_spec = pg.PlotWidget(title="Amplitude spectrum — drag the shaded band to select f_lo–f_hi")
         self.plt_spec.setLabel("bottom", "frequency", "Hz")
         self.plt_spec.setLabel("left", "amplitude")
-        self.plt_spec.setMaximumHeight(220)
-        self.curve_spec = self.plt_spec.plot(pen=pg.mkPen("#ffd23f", width=1))
+        self.plt_spec.showGrid(x=True, y=True, alpha=0.2)
+        self.plt_spec.setMinimumHeight(150)
+        self.curve_spec = self.plt_spec.plot(pen=pg.mkPen("#ffd23f", width=1.5),
+                                             fillLevel=0, brush=(255, 210, 63, 40))
         # dashed line marking the clicked pixel's dominant peak (visual hint only)
         self.peak_line = pg.InfiniteLine(angle=90, movable=False,
-                                         pen=pg.mkPen("#ff6b6b", width=1, style=QtCore.Qt.DashLine))
+                                         pen=pg.mkPen("#ff6b6b", width=1.5, style=QtCore.Qt.DashLine))
         self.peak_line.setVisible(False)
         self.plt_spec.addItem(self.peak_line)
-        self.region = pg.LinearRegionItem(values=(0.5, 3.0), brush=(80, 160, 255, 40))
+        self.region = pg.LinearRegionItem(values=(0.5, 3.0), brush=(80, 160, 255, 45))
         self.region.sigRegionChanged.connect(self._sync_spins_from_region)
         # A user drag/edit of the band locks it so later pixel clicks don't move it.
         self.region.sigRegionChangeFinished.connect(self._mark_band_user_set)
         self.plt_spec.addItem(self.region)
-        rv.addWidget(self.plt_spec)
-        rv.addStretch(1)
+        plots.addWidget(self.plt_spec)
+        plots.setSizes([260, 320])
+        outer.addWidget(plots)
 
-        splitter.addWidget(right)
-        splitter.setSizes([950, 550])
+        top.setStretchFactor(0, 1)
+        top.setSizes([1100, 380])
+        outer.setStretchFactor(0, 1)
+        outer.setSizes([560, 380])
 
         self.statusBar().showMessage("Open a clip to begin.")
 
@@ -321,8 +342,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self._load_worker.start()
 
     def _on_load_progress(self, done, total):
+        pct = int(100 * done / max(total, 1))
         self.frame_slider.setValue(int(1000 * done / max(total, 1)))
-        self.frame_label.setText(f"loading {done}/{total}")
+        phase = "decoding" if done < 55 else "converting color"
+        self.frame_label.setText(f"{phase}… {pct}%")
 
     def _on_load_failed(self, msg):
         self._loading = False
