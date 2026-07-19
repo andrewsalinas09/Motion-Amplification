@@ -121,6 +121,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._loading = False
         self._busy = False              # a decompose/magnify worker is running
         self._band_user_set = False     # user has chosen a band -> don't auto-override
+        self._last_probe = None         # last ProbeResult, for re-rendering the spectrum
 
         self._build_ui()
 
@@ -264,7 +265,26 @@ class MainWindow(QtWidgets.QMainWindow):
         self.curve_wave = self.plt_wave.plot(pen=pg.mkPen("#37c8ff", width=1.5))
         plots.addWidget(self.plt_wave)
 
-        self.plt_spec = pg.PlotWidget(title="Amplitude spectrum — drag the shaded band to select f_lo–f_hi")
+        # Spectrum plot lives in a container with a small header row of options.
+        spec_box = QtWidgets.QWidget()
+        sv = QtWidgets.QVBoxLayout(spec_box)
+        sv.setContentsMargins(0, 0, 0, 0)
+        sv.setSpacing(2)
+        hdr = QtWidgets.QHBoxLayout()
+        hdr.addWidget(QtWidgets.QLabel("Amplitude spectrum — drag the shaded band to select f_lo–f_hi"))
+        hdr.addStretch(1)
+        self.chk_db = QtWidgets.QCheckBox("dB")
+        self.chk_db.setToolTip("Show amplitude on a decibel (20·log₁₀) scale")
+        self.chk_db.toggled.connect(self._render_spectrum)
+        self.chk_autoy = QtWidgets.QCheckBox("Auto Y")
+        self.chk_autoy.setChecked(True)
+        self.chk_autoy.setToolTip("Auto-scale the Y axis to fit the spectrum")
+        self.chk_autoy.toggled.connect(self._render_spectrum)
+        hdr.addWidget(self.chk_db)
+        hdr.addWidget(self.chk_autoy)
+        sv.addLayout(hdr)
+
+        self.plt_spec = pg.PlotWidget()
         self.plt_spec.setLabel("bottom", "frequency", "Hz")
         self.plt_spec.setLabel("left", "amplitude")
         self.plt_spec.showGrid(x=True, y=True, alpha=0.2)
@@ -281,7 +301,8 @@ class MainWindow(QtWidgets.QMainWindow):
         # A user drag/edit of the band locks it so later pixel clicks don't move it.
         self.region.sigRegionChangeFinished.connect(self._mark_band_user_set)
         self.plt_spec.addItem(self.region)
-        plots.addWidget(self.plt_spec)
+        sv.addWidget(self.plt_spec)
+        plots.addWidget(spec_box)
         plots.setSizes([260, 320])
         outer.addWidget(plots)
 
@@ -304,8 +325,10 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception as e:  # noqa: BLE001
             QtWidgets.QMessageBox.critical(self, "Error", f"Could not read clip:\n{e}")
             return
-        # Default to the presented (timeline) fps; offer capture fps as a note.
-        self.spin_fps.setValue(meta.get("fps") or 30.0)
+        # Default True fps to the recorded capture rate when present: phones
+        # export slow-mo (e.g. 240 fps) on a 30 fps timeline, and the capture
+        # rate is the physically correct sample rate. Falls back to timeline fps.
+        self.spin_fps.setValue(meta.get("capture_fps") or meta.get("fps") or 30.0)
         self._pending_path = path
         self._meta = meta
         self.btn_reload.setEnabled(True)
@@ -316,8 +339,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 f"{meta.get('width')}×{meta.get('height')} · {nf} frames · "
                 f"{meta.get('fps'):.2f} fps · {dur:.0f}s" if dur else ""]
         if cap and abs(cap - (meta.get('fps') or 0)) > 0.5:
-            note.append(f"note: capture fps tag = {cap:.0f} (set True fps to {cap:.0f} "
-                        f"if this is real slow-mo)")
+            note.append(f"slow-mo: using capture {cap:.0f} fps (timeline is "
+                        f"{meta.get('fps'):.1f}); change True fps if wrong")
         if nf and dur and dur > 20:
             note.append(f"long clip — load a segment (default {self.spin_maxframes.value()} frames).")
         self.lbl_info.setText("\n".join(x for x in note if x))
@@ -474,9 +497,10 @@ class MainWindow(QtWidgets.QMainWindow):
         if not (0 <= x < w and 0 <= y < h):
             return
         res = probe_point(self.decomp, x, y, radius=2, fps=self.clip.fps)
+        self._last_probe = res
         self.curve_wave.setData(res.time, res.signal)
-        self.curve_spec.setData(res.freqs, res.amplitude)
         self.plt_spec.setXRange(0, self.clip.fps / 2)
+        self._render_spectrum()
 
         # place the pixel marker
         if self.probe_marker is None:
@@ -505,6 +529,32 @@ class MainWindow(QtWidgets.QMainWindow):
         lock = "band locked" if self._band_user_set else "band auto-follows clicks"
         self.statusBar().showMessage(
             f"Probe ({x},{y}) level {res.level}/{self.decomp.n_bands - 1}{peak_txt}  ·  {lock}")
+
+    def _render_spectrum(self):
+        """Draw the stored probe spectrum honouring the dB and Auto-Y options."""
+        res = self._last_probe
+        if res is None:
+            return
+        vb = self.plt_spec.getViewBox()
+        freqs = res.freqs[1:]      # skip the DC bin (≈0 after detrend)
+        amp = res.amplitude[1:]
+        if self.chk_db.isChecked():
+            y = 20.0 * np.log10(np.maximum(amp, 1e-12))
+            if y.size:
+                y = np.maximum(y, y.max() - 100.0)   # clamp deep nulls (100 dB floor)
+            floor = float(y.min()) if y.size else -100.0
+            self.plt_spec.setLabel("left", "amplitude", "dB")
+            self.curve_spec.setData(freqs, y, fillLevel=floor)
+        else:
+            self.plt_spec.setLabel("left", "amplitude")
+            self.curve_spec.setData(freqs, amp, fillLevel=0.0)
+        # Auto-Y: pyqtgraph's own auto-range, restricted to the data currently
+        # visible in X, so the axis keeps refitting continuously as you pan/zoom.
+        if self.chk_autoy.isChecked():
+            vb.setAutoVisible(y=True)
+            vb.enableAutoRange(axis="y", enable=True)
+        else:
+            vb.enableAutoRange(axis="y", enable=False)
 
     # ---- band <-> region syncing ------------------------------------------ #
     def _mark_band_user_set(self):
