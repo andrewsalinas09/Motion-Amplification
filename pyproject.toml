@@ -1,0 +1,26 @@
+[project]
+name = "motionmag"
+version = "0.1.0"
+description = "Phase-based (Riesz pyramid) video motion magnification — instrument-grade prototype"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "opencv-python>=4.9",
+    "av>=12.0",
+]
+
+[project.optional-dependencies]
+gpu = ["torch>=2.2"]
+viewer = ["PySide6>=6.6", "pyqtgraph>=0.13"]
+dev = ["pytest>=8.0"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["motionmag*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
